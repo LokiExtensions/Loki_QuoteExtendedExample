@@ -70,30 +70,30 @@ test.describe('Loki_QuoteExtendedExample test', () => {
             await expect(preview).not.toContainText(PREVIEW_LABEL);
         });
 
-        for (const boundary of [
-            {name: 'preserves 255 Unicode characters', value: '界é'.repeat(127) + '終', bypassMaxlength: false},
-            {name: 'truncates an overlong Unicode value to 255 characters', value: '界é'.repeat(127) + '終余', bypassMaxlength: true},
-        ]) {
-            test(`${boundary.name} after saving and reloading (${theme.name})`, async ({page, context}) => {
-                await setupCheckout(page, context, withTheme(moduleConfig, theme));
+        test(`preserves 255 Unicode characters after saving and reloading (${theme.name})`, async ({page, context}) => {
+            await setupCheckout(page, context, withTheme(moduleConfig, theme));
 
-                const expected = '界é'.repeat(127) + '終';
-                const input = page.getById(FIELD_ID);
-                await expect(input).toHaveAttribute('maxlength', '255');
-                if (boundary.bypassMaxlength) {
-                    await input.evaluate(element => element.removeAttribute('maxlength'));
-                }
+            const value = '界é'.repeat(127) + '終';
+            await new Field(page, FIELD_ID).fill(value);
+            await expect(page.getById(PREVIEW_ID)).toContainText(`${PREVIEW_LABEL} ${value}`);
+            await page.reload();
 
-                await new Field(page, FIELD_ID).fill(boundary.value);
-                await expect(page.getById(PREVIEW_ID)).toContainText(`${PREVIEW_LABEL} ${expected}`);
-                await page.reload();
+            await new Field(page, FIELD_ID).expectValue(value);
+            await expect(page.getById(PREVIEW_ID)).toContainText(`${PREVIEW_LABEL} ${value}`);
+        });
 
-                await new Field(page, FIELD_ID).expectValue(expected);
-                await expect(page.getById(PREVIEW_ID)).toContainText(`${PREVIEW_LABEL} ${expected}`);
-                await expect(page.getById(PREVIEW_ID)).not.toContainText('余');
-                await expect(page.getById(FIELD_ID)).toHaveAttribute('maxlength', '255');
-            });
-        }
+        test(`rejects an overlong Unicode value when the input limit is bypassed (${theme.name})`, async ({page, context}) => {
+            await setupCheckout(page, context, withTheme(moduleConfig, theme));
+
+            const input = page.getById(FIELD_ID);
+            await input.evaluate(element => element.removeAttribute('maxlength'));
+            await new Field(page, FIELD_ID).fill('界é'.repeat(127) + '終余');
+            await expect(page.getByRole('listitem').filter({hasText: 'Value should have no more than 255 characters'})).toBeVisible();
+            await page.reload();
+
+            await new Field(page, FIELD_ID).expectValue('');
+            await expect(page.getById(PREVIEW_ID)).not.toContainText(PREVIEW_LABEL);
+        });
 
         test(`escapes HTML in the sidebar value (${theme.name})`, async ({page, context}) => {
             await setupCheckout(page, context, withTheme(moduleConfig, theme));

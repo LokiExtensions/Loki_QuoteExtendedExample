@@ -42,7 +42,7 @@
 
 **Given** a client bypasses the input length limit  
 **When** it submits 256 Unicode characters  
-**Then** the inherited quote repository stores the first 255 characters  
-**And** reloading checkout shows that truncated value.
+**Then** checkout shows a length validation message and does not save the value  
+**And** reloading checkout shows an empty field.
 
 Tests: [checkout field specifications](../Test/Playwright/quote-extended-example-test.spec.ts).
