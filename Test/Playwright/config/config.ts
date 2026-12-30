@@ -8,7 +8,7 @@ export type Theme = {
 
 export const themes: Theme[] = [
     {name: 'Luma', theme: 'Magento/luma'},
-    {name: 'Hyvä', theme: 'Loki/hyva-dev'},
+    {name: 'Hyvä', theme: 'Hyva/default-csp'},
 ];
 
 export const withTheme = (config: any, theme: Theme) => merge(config, {theme: theme.theme});

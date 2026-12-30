@@ -1,6 +1,7 @@
 import {Field, PaymentMethod, PlaceOrderButton, ShippingMethod, SuccessPage} from '@loki-checkout/checkout-objects';
 import {setupCheckout} from '@loki/setup-checkout';
 import {test, expect} from '@loki/test';
+import {stopBeforeLiveTest} from '@loki/helper/env';
 import moduleConfig, {themes, withTheme} from './config/config';
 
 const FIELD_ID = 'loki-checkout-customer-example-field-field';
@@ -69,13 +70,47 @@ test.describe('Loki_QuoteExtendedExample test', () => {
             await expect(preview).not.toContainText(PREVIEW_LABEL);
         });
 
+        for (const boundary of [
+            {name: 'preserves 255 Unicode characters', value: '界é'.repeat(127) + '終', bypassMaxlength: false},
+            {name: 'truncates an overlong Unicode value to 255 characters', value: '界é'.repeat(127) + '終余', bypassMaxlength: true},
+        ]) {
+            test(`${boundary.name} after saving and reloading (${theme.name})`, async ({page, context}) => {
+                await setupCheckout(page, context, withTheme(moduleConfig, theme));
+
+                const expected = '界é'.repeat(127) + '終';
+                const input = page.getById(FIELD_ID);
+                await expect(input).toHaveAttribute('maxlength', '255');
+                if (boundary.bypassMaxlength) {
+                    await input.evaluate(element => element.removeAttribute('maxlength'));
+                }
+
+                await new Field(page, FIELD_ID).fill(boundary.value);
+                await expect(page.getById(PREVIEW_ID)).toContainText(`${PREVIEW_LABEL} ${expected}`);
+                await page.reload();
+
+                await new Field(page, FIELD_ID).expectValue(expected);
+                await expect(page.getById(PREVIEW_ID)).toContainText(`${PREVIEW_LABEL} ${expected}`);
+                await expect(page.getById(PREVIEW_ID)).not.toContainText('余');
+                await expect(page.getById(FIELD_ID)).toHaveAttribute('maxlength', '255');
+            });
+        }
+
         test(`escapes HTML in the sidebar value (${theme.name})`, async ({page, context}) => {
             await setupCheckout(page, context, withTheme(moduleConfig, theme));
 
-            await new Field(page, FIELD_ID).fill('<b>bold</b>');
+            const field = new Field(page, FIELD_ID);
+            const savedValue = 'bold & 5 < 10';
+            await field.fill('<b>bold</b> & 5 < 10');
 
             const preview = page.getById(PREVIEW_ID);
-            await expect(preview).toContainText(PREVIEW_LABEL);
+            await field.expectValue(savedValue);
+            await expect(preview).toContainText(`${PREVIEW_LABEL} ${savedValue}`);
+            await expect(preview.locator('b', {hasText: 'bold'})).toHaveCount(0);
+
+            await page.reload();
+
+            await field.expectValue(savedValue);
+            await expect(preview).toContainText(`${PREVIEW_LABEL} ${savedValue}`);
             await expect(preview.locator('b', {hasText: 'bold'})).toHaveCount(0);
         });
 
@@ -101,6 +136,9 @@ test.describe('Loki_QuoteExtendedExample test', () => {
 
             await (new ShippingMethod(page, 'flatrate_flatrate')).select();
             await (new PaymentMethod(page, 'checkmo')).select();
+            if (stopBeforeLiveTest(test)) {
+                return;
+            }
             await (new PlaceOrderButton(page)).click();
 
             await new SuccessPage(page).expectToBeLoaded();

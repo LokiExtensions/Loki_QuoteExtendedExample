@@ -1,6 +1,7 @@
 import {Field, PaymentMethod, PlaceOrderButton, ShippingMethod, SuccessPage} from '@loki-checkout/checkout-objects';
 import {setupCheckout} from '@loki/setup-checkout';
 import {test, expect} from '@loki/test';
+import {stopBeforeLiveTest} from '@loki/helper/env';
 import merge from '@loki/util/merge';
 import type {Page} from '@playwright/test';
 import moduleConfig, {themes, withTheme} from './config/config';
@@ -19,9 +20,13 @@ const fillFields = async (page: Page, fields: Record<string, string>) => {
 const placeOrder = async (page: Page) => {
     await (new ShippingMethod(page, 'flatrate_flatrate')).select();
     await (new PaymentMethod(page, 'checkmo')).select();
+    if (stopBeforeLiveTest(test)) {
+        return false;
+    }
     await (new PlaceOrderButton(page)).click();
 
     await new SuccessPage(page).expectToBeLoaded();
+    return true;
 };
 
 test.describe('Loki_QuoteExtendedExample order pages', () => {
@@ -40,7 +45,9 @@ test.describe('Loki_QuoteExtendedExample order pages', () => {
                 [FIELD_ID]: 'Success value',
             });
 
-            await placeOrder(page);
+            if (!await placeOrder(page)) {
+                return;
+            }
 
             const orderField = page.locator(ORDER_FIELD_SELECTOR);
             await expect(orderField).toHaveCount(1);
@@ -54,7 +61,9 @@ test.describe('Loki_QuoteExtendedExample order pages', () => {
 
             await fillFields(page, {[FIELD_ID]: 'Account value'});
 
-            await placeOrder(page);
+            if (!await placeOrder(page)) {
+                return;
+            }
 
             await expect(page.locator(ORDER_FIELD_SELECTOR)).toContainText('Account value');
 
@@ -68,6 +77,28 @@ test.describe('Loki_QuoteExtendedExample order pages', () => {
             await expect(orderField).toBeVisible();
             await expect(orderField).toContainText('Example field');
             await expect(orderField).toContainText('Account value');
+        });
+
+        test(`completes checkout without an example field value (${theme.name})`, async ({page, context}) => {
+            await setupCheckout(page, context, withTheme(moduleConfig, theme));
+
+            await fillFields(page, {
+                'customer.email': 'jane@example.com',
+                'shipping.firstname': 'Jane',
+                'shipping.lastname': 'Doe',
+                'shipping.city': 'Baarn',
+                'shipping.street0': 'Amalialaan',
+                'shipping.street1': '126',
+                'shipping.telephone': '0123456789',
+            });
+            await new Field(page, FIELD_ID).expectValue('');
+            await expect(page.getById('loki-checkout-sidebar-preview-quote-details')).not.toContainText('Example field:');
+
+            if (!await placeOrder(page)) {
+                return;
+            }
+
+            await expect(page.locator(ORDER_FIELD_SELECTOR)).toHaveCount(0);
         });
     }
 });
