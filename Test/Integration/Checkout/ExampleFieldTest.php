@@ -63,6 +63,32 @@ class ExampleFieldTest extends LokiCheckoutTestCase
         $this->assertSame('foobar', $row->getData('example_field'));
     }
 
+    public function testInheritedRepositoryPreserves255UnicodeCharacters(): void
+    {
+        $cart = $this->getCart();
+        $component = $this->getCheckoutComponent(self::BLOCK_NAME);
+        $value = str_repeat('界', 255);
+
+        $component->getRepository()->saveValue($value);
+
+        $row = $this->getQuoteExtendedRepository()->getByQuoteId((int)$cart->getId());
+        $this->assertSame($value, $row->getData('example_field'));
+        $this->assertSame(255, mb_strlen((string)$row->getData('example_field')));
+    }
+
+    public function testInheritedRepositoryTruncatesOverlongUnicodeAtCharacterBoundary(): void
+    {
+        $cart = $this->getCart();
+        $component = $this->getCheckoutComponent(self::BLOCK_NAME);
+        $expected = str_repeat('é', 254) . '界';
+
+        $component->getRepository()->saveValue($expected . 'discarded');
+
+        $row = $this->getQuoteExtendedRepository()->getByQuoteId((int)$cart->getId());
+        $this->assertSame($expected, $row->getData('example_field'));
+        $this->assertSame(255, mb_strlen((string)$row->getData('example_field')));
+    }
+
     #[ConfigFixture('customer/address/gender_show', 'opt', 'store', 'default')]
     #[ConfigFixture('customer/address/gender_show', 'opt')]
     public function testCheckoutShowsFieldAndSidebarValue(): void

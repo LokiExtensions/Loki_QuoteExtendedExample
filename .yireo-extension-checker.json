@@ -7,6 +7,8 @@
     "Magento_Backend",
     "Magento_Checkout",
     "magento/module-checkout",
+    "Magento_Customer",
+    "magento/module-customer",
     "Magento_Email",
     "magento/module-email",
     "Magento_Sales",
