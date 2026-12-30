@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Loki\QuoteExtendedExample\Test\Integration\Email;
 
 use Loki\QuoteExtended\Test\Integration\Trait\QuoteExtendedTestTrait;
+use Magento\Email\Model\Template\Config as TemplateConfig;
+use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Catalog\Test\Fixture\Product as ProductFixture;
 use Magento\Checkout\Test\Fixture\SetBillingAddress as SetBillingAddressFixture;
 use Magento\Checkout\Test\Fixture\SetDeliveryMethod as SetDeliveryMethodFixture;
@@ -20,10 +22,13 @@ use Magento\Sales\Api\Data\ShipmentInterface;
 use Magento\Sales\Api\RefundOrderInterface;
 use Magento\Sales\Api\ShipmentRepositoryInterface;
 use Magento\Sales\Api\ShipOrderInterface;
+use Magento\Sales\Model\Order\Email\Container\Template;
 use Magento\Sales\Model\Order\Email\Sender\CreditmemoSender;
 use Magento\Sales\Model\Order\Email\Sender\InvoiceSender;
 use Magento\Sales\Model\Order\Email\Sender\OrderSender;
 use Magento\Sales\Model\Order\Email\Sender\ShipmentSender;
+use Magento\Store\Model\ScopeInterface;
+use Magento\TestFramework\App\Config as TestConfig;
 use Magento\TestFramework\Fixture\AppArea;
 use Magento\TestFramework\Fixture\DataFixture;
 use Magento\TestFramework\Fixture\DataFixtureStorageManager;
@@ -51,75 +56,78 @@ class SalesEmailTest extends TestCase
     private const VALUE = 'Hello <b>world</b>';
     private const ESCAPED_VALUE = 'Hello &lt;b&gt;world&lt;/b&gt;';
 
-    public function testOrderEmailShowsValue(): void
+    public function testCoreTemplateOwnershipIsUnchanged(): void
+    {
+        $config = $this->get(TemplateConfig::class);
+        foreach (['order', 'invoice', 'shipment', 'creditmemo'] as $type) {
+            foreach (['template', 'guest_template'] as $audience) {
+                $this->assertSame(
+                    'Magento_Sales',
+                    $config->getTemplateModule('sales_email_' . $type . '_' . $audience)
+                );
+            }
+        }
+    }
+
+    public function testAllOptInEmailsEscapePopulatedValue(): void
+    {
+        $this->assertEmailMatrix(self::VALUE, true);
+    }
+
+    public function testAllOptInEmailsHideEmptyValue(): void
+    {
+        $this->assertEmailMatrix('', true);
+    }
+
+    public function testCoreEmailSelectionsDoNotRenderExampleValue(): void
+    {
+        $this->assertEmailMatrix(self::VALUE, false);
+    }
+
+    private function assertEmailMatrix(string $value, bool $optIn): void
     {
         $cartId = $this->getCartId();
-        $this->saveQuoteExtended($cartId, ['example_field' => self::VALUE]);
+        $this->saveQuoteExtended($cartId, ['example_field' => $value]);
         $order = $this->placeOrder($cartId);
-
-        $body = $this->sendAndGetBody(fn () => $this->get(OrderSender::class)->send($order, true));
-
-        $this->assertStringContainsString('Example field', $body);
-        $this->assertStringContainsString(self::ESCAPED_VALUE, $body);
-        $this->assertStringNotContainsString(self::VALUE, $body);
-    }
-
-    public function testInvoiceEmailShowsValue(): void
-    {
-        $cartId = $this->getCartId();
-        $this->saveQuoteExtended($cartId, ['example_field' => self::VALUE]);
-        $invoice = $this->createInvoice($this->placeOrder($cartId));
-
-        $body = $this->sendAndGetBody(fn () => $this->get(InvoiceSender::class)->send($invoice, true));
-
-        $this->assertStringContainsString('Example field', $body);
-        $this->assertStringContainsString(self::ESCAPED_VALUE, $body);
-    }
-
-    public function testShipmentEmailShowsValue(): void
-    {
-        $cartId = $this->getCartId();
-        $this->saveQuoteExtended($cartId, ['example_field' => self::VALUE]);
-        $shipment = $this->createShipmentForEmail($this->placeOrder($cartId));
-
-        $body = $this->sendAndGetBody(fn () => $this->get(ShipmentSender::class)->send($shipment, true));
-
-        $this->assertStringContainsString('Example field', $body);
-        $this->assertStringContainsString(self::ESCAPED_VALUE, $body);
-        $this->assertStringNotContainsString(self::VALUE, $body);
-    }
-
-    public function testCreditmemoEmailShowsValue(): void
-    {
-        $cartId = $this->getCartId();
-        $this->saveQuoteExtended($cartId, ['example_field' => self::VALUE]);
-        $order = $this->placeOrder($cartId);
-        $this->createInvoice($order);
+        $invoice = $this->createInvoice($order);
+        $shipment = $this->createShipmentForEmail($order);
         $creditmemo = $this->createCreditmemoForEmail($order);
-
-        $body = $this->sendAndGetBody(fn () => $this->get(CreditmemoSender::class)->send($creditmemo, true));
-
-        $this->assertStringContainsString('Example field', $body);
-        $this->assertStringContainsString(self::ESCAPED_VALUE, $body);
-        $this->assertStringNotContainsString(self::VALUE, $body);
-    }
-
-    public function testShipmentEmailHidesEmptyValue(): void
-    {
-        $shipment = $this->createShipmentForEmail($this->placeOrder($this->getCartId()));
-
-        $body = $this->sendAndGetBody(fn () => $this->get(ShipmentSender::class)->send($shipment, true));
-
-        $this->assertStringNotContainsString('Example field', $body);
-    }
-
-    public function testOrderEmailHidesEmptyValue(): void
-    {
-        $order = $this->placeOrder($this->getCartId());
-
-        $body = $this->sendAndGetBody(fn () => $this->get(OrderSender::class)->send($order, true));
-
-        $this->assertStringNotContainsString('Example field', $body);
+        $entities = [
+            'order' => [OrderSender::class, $order],
+            'invoice' => [InvoiceSender::class, $invoice],
+            'shipment' => [ShipmentSender::class, $shipment],
+            'creditmemo' => [CreditmemoSender::class, $creditmemo],
+        ];
+        $config = $this->get(ScopeConfigInterface::class);
+        $this->assertInstanceOf(TestConfig::class, $config);
+        foreach ($entities as $type => [$senderClass, $entity]) {
+            foreach ([false, true] as $guest) {
+                $emailOrder = $type === 'order' ? $entity : $entity->getOrder();
+                $emailOrder->setCustomerIsGuest($guest);
+                $suffix = $guest ? 'guest_template' : 'template';
+                $path = 'sales_email/' . $type . '/' . $suffix;
+                $templateId = ($optIn ? 'loki_quote_extended_example_' : 'sales_email_') . $type . '_' . $suffix;
+                $storeCode = $emailOrder->getStore()->getCode();
+                $original = $config->getValue($path, ScopeInterface::SCOPE_STORE, $storeCode);
+                try {
+                    $config->setValue($path, $templateId, ScopeInterface::SCOPE_STORE, $storeCode);
+                    $template = $this->om()->create(Template::class);
+                    $sender = $this->om()->create($senderClass, ['templateContainer' => $template]);
+                    $body = $this->sendAndGetBody(fn () => $sender->send($entity, true));
+                    $this->assertSame($templateId, $template->getTemplateId());
+                    $this->assertStringNotContainsString(self::VALUE, $body, $templateId);
+                    if ($optIn && $value !== '') {
+                        $this->assertStringContainsString('Example field', $body, $templateId);
+                        $this->assertStringContainsString(self::ESCAPED_VALUE, $body, $templateId);
+                    } else {
+                        $this->assertStringNotContainsString('Example field', $body, $templateId);
+                        $this->assertStringNotContainsString(self::ESCAPED_VALUE, $body, $templateId);
+                    }
+                } finally {
+                    $config->setValue($path, $original, ScopeInterface::SCOPE_STORE, $storeCode);
+                }
+            }
+        }
     }
 
     private function sendAndGetBody(callable $send): string
